@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bribly 教材追加フォーム</title>
+<style>
+:root{--ink:#14213d;--blue:#1d4ed8;--line:#d5ddeb;--bg:#eef2f8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:560px;margin:0 auto;padding:24px 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:1.25rem;margin:0}h1 b{color:var(--blue);font-size:1.6rem;display:block;line-height:1.2}
+.card{background:#fff;border:1px solid var(--line);border-top:4px solid var(--blue);border-radius:8px;padding:20px;margin-top:16px}
+label{display:block;font-weight:600;margin-top:14px}
+input[type=text],input[type=file]{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+input[readonly]{background:var(--bg)}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:6px;padding:10px 16px;background:var(--blue);color:#fff;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.4}
+.sub{background:#fff;color:var(--blue);border:1px solid var(--line)}
+.send{width:100%;margin-top:16px}
+details{margin-top:14px;font-size:.9rem}
+.check{font-weight:400;display:flex;gap:8px}
+li{margin-bottom:4px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app" hidden>
+<header>
+  <h1><b>Bribly</b>教材追加フォーム</h1>
+  <button class="sub" id="logout">ログアウト</button>
+</header>
+
+<section class="card" id="unverified" hidden>
+  <p>本人確認がまだのため、送信できません。Bribly ID のマイページで本人確認をしてから、このページを開き直してください。</p>
+  <a class="btn" href="https://bribly-id-test.vercel.app/">マイページを開く</a>
+</section>
+
+<section class="card" id="formBox" hidden>
+  <form id="form">
+    <label for="name">名前</label><input type="text" id="name" readonly>
+    <label for="title">教材名</label><input type="text" id="title" maxlength="80" required>
+    <label for="file">ファイル(PDFのみ、7MBまで)</label><input type="file" id="file" accept="application/pdf,.pdf" required>
+
+    <details><summary>利用規約(案)を読む</summary>
+    <ol>
+      <li>送信できるのは、本人確認済みの人だけです。</li>
+      <li>自分で作った教材、または渡してよい許可がある教材だけを送ってください。</li>
+      <li>送ったPDFのデータは、はやけんが所有し、返却しません。</li>
+      <li>著作権は送信者に残ります。送信者は、はやけんが教材を無料で自由に配布・編集することを認めます。</li>
+      <li>送信者は、著作者人格権を使いません。</li>
+      <li>はやけんは、教材を Bribly で配布、編集、削除できます。掲載しないこともあります。</li>
+      <li>手元の元データは、自分で保管してください。</li>
+    </ol></details>
+
+    <details><summary>プライバシーポリシー(案)を読む</summary>
+    <ul>
+      <li>集めるもの: 名前、学籍番号、Bribly ID の利用者ID、教材名、PDF、送信日時。</li>
+      <li>使う目的: 本人の確認、教材の管理と配布、連絡。</li>
+      <li>保存先: はやけんの Google ドライブ(Google のサービスを利用します)。</li>
+      <li>見る人: はやけんだけです。法律で必要な場合を除き、個人情報は他の人に渡しません。PDFの中身は Bribly で配布することがあります。</li>
+      <li>個人情報の確認や削除の希望は、はやけんに連絡してください。</li>
+    </ul></details>
+
+    <label class="check"><input type="checkbox" id="agree" required>利用規約とプライバシーポリシーに同意します</label>
+    <button class="send" id="send">教材を送信する</button>
+    <p id="msg" role="status"></p>
+  </form>
+</section>
+
+<section class="card" id="admin" hidden>
+  <button class="sub" id="load">送られた教材を表示</button>
+  <div id="list"></div>
+</section>
+</main>
+
+<script src="https://bribly-id-test.vercel.app/bribly-connect.js"></script>
+<script>
+const API = 'ここに Apps Script のURL(/exec で終わる)';
+const $ = id => document.getElementById(id);
+
+async function call(body) {
+  const r = await fetch(API, {method:'POST', body:JSON.stringify({...body, token:Bribly.token})});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+
+Bribly.start({
+  name:'Bribly 教材追加フォーム', sub:'ぶりぶりー', color:'#1d4ed8',
+  onLogin: user => {
+    $('app').hidden = false;
+    $('name').value = user.name;
+    $('unverified').hidden = !!user.verified;
+    $('formBox').hidden = !user.verified;
+    $('admin').hidden = !(user.verified && String(user.sid) === '2023150');
+  }
+});
+$('logout').onclick = () => Bribly.signOut();
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const f = $('file').files[0], msg = $('msg');
+  if (!/\.pdf$/i.test(f.name)) return msg.textContent = 'PDFファイルを選んでください。';
+  if (f.size > 7 * 1024 * 1024) return msg.textContent = '7MB以下のPDFにしてください。';
+  $('send').disabled = true; msg.textContent = '送信中…';
+  try {
+    const data = await new Promise((ok, ng) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result.split(',')[1]); r.onerror = ng;
+      r.readAsDataURL(f);
+    });
+    await call({action:'submit', title:$('title').value, data, agree:$('agree').checked});
+    $('title').value = ''; $('file').value = ''; $('agree').checked = false;
+    msg.textContent = '送信しました。';
+  } catch (err) { msg.textContent = '送信できませんでした: ' + err.message; }
+  $('send').disabled = false;
+};
+
+$('load').onclick = async () => {
+  const list = $('list');
+  list.textContent = '読み込み中…';
+  try {
+    const {items} = await call({action:'list'});
+    list.textContent = items.length ? '' : 'まだ届いていません。';
+    for (const it of items) {
+      const row = document.createElement('div'), text = document.createElement('span'), b = document.createElement('button');
+      row.className = 'row'; b.className = 'sub'; b.textContent = '保存';
+      text.textContent = `${it.title} / ${it.name}(${it.sid}) ${it.date}`;
+      b.onclick = async () => {
+        try {
+          const j = await call({action:'get', id:it.id});
+          const bytes = Uint8Array.from(atob(j.data), c => c.charCodeAt(0));
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'}));
+          a.download = it.title + '.pdf'; a.click();
+        } catch (err) { alert(err.message); }
+      };
+      row.append(text, b); list.append(row);
+    }
+  } catch (err) { list.textContent = '表示できませんでした: ' + err.message; }
+};
+</script>
+</body>
+</html>
